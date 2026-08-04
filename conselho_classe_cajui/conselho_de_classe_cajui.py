@@ -8,7 +8,10 @@ from openpyxl import Workbook
 from openpyxl.styles import PatternFill, Border, Side
 from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, GridUpdateMode
 
-st.set_page_config(layout="wide")
+st.set_page_config(
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 st.title("Conselho de Classe IFNMG")
 
 st.info("Envie um arquivo .docx com o boletim condensado.")
