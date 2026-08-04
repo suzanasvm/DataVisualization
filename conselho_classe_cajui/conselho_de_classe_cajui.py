@@ -9,7 +9,7 @@ from openpyxl.styles import PatternFill, Border, Side
 from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, GridUpdateMode
 
 st.set_page_config(layout="wide")
-st.title("Conselho de Classe IFNMG Almenara")
+st.title("Conselho de Classe IFNMG")
 
 st.info("Envie um arquivo .docx com o boletim condensado.")
 
@@ -420,7 +420,7 @@ if ag_principal['data'] is not None:
 # =========================================================
 
 st.markdown("---")
-st.subheader("📥 Baixar Relatórios")
+st.subheader("📥 Salvar Relatório - Conselho de Classe")
 
 # Garante a limpeza do DataFrame que vai para a geração de Excel
 cols_limpas = [c for c in st.session_state.dados_editados.columns if not str(c).startswith('_') and 'auto_unique_id' not in str(c)]
