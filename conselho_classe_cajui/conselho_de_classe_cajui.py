@@ -9,7 +9,7 @@ from openpyxl.styles import PatternFill, Border, Side
 from xhtml2pdf import pisa
 
 st.set_page_config(layout="wide")
-st.title("Conselho de Classe IFNMG Almenara")
+st.title("Conselho de Classe IFNMG")
 
 st.info(
     "Envie um arquivo .docx com o boletim condensado."
