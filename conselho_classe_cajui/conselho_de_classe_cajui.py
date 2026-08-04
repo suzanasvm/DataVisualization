@@ -284,7 +284,7 @@ def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, heig
         if col == 'Nome':
             gb.configure_column(
                 col, 
-                minWidth=110, 
+                minWidth=140, 
                 flex=2, 
                 cellStyle={'textAlign': 'center'},
                 headerClass='header-sem-quebra'
