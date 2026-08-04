@@ -1,110 +1,123 @@
 import io
-from io import BytesIO
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from docx import Document
 from openpyxl import Workbook
 from openpyxl.styles import PatternFill, Border, Side
-from xhtml2pdf import pisa
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, GridUpdateMode
 
 st.set_page_config(layout="wide")
-st.title("Conselho de Classe IFNMG")
+st.title("Conselho de Classe IFNMG Almenara")
 
-st.info(
-    "Envie um arquivo .docx com o boletim condensado."
-)
+st.info("Envie um arquivo .docx com o boletim condensado.")
 
 # =========================================================
-# 1. Extração dos dados do .docx (equivalente ao script antigo
-#    convert_docx_to_csv.py, mas sem gravar CSV em disco)
+# CSS Customizado para Fullscreen sem rolagem horizontal
+# =========================================================
+st.markdown("""
+    <style>
+    /* Centraliza os títulos das colunas */
+    .ag-header-cell-label {
+        text-align: center;
+        justify-content: center;
+    }
+    
+    /* Configuração para o modo Fullscreen expandir 100% da tela */
+    .ag-root-wrapper:fullscreen,
+    div[data-testid="stCustomComponentV1"]:fullscreen {
+        width: 100vw !important;
+        height: 100vh !important;
+        background-color: #ffffff !important;
+        padding: 10px !important;
+        box-sizing: border-box !important;
+    }
+    </style>
+""", unsafe_allow_html=True)
+
+# =========================================================
+# 1. Extração dos dados do .docx
 # =========================================================
 
 def extrair_dados_docx(arquivo_docx):
-    """
-    Recebe um arquivo .docx (em memória) e devolve um DataFrame
-    com os dados do boletim, já filtrando alunos "CANCELADO".
-    Se algo estiver errado, devolve (None, mensagem_de_erro).
-    """
-    doc = Document(arquivo_docx)
-    tables = doc.tables
+    try:
+        doc = Document(arquivo_docx)
+        tables = doc.tables
 
-    if len(tables) < 2 or len(tables) % 2 != 0:
-        return None, "Número inválido de tabelas encontrado no arquivo."
+        if len(tables) == 0:
+            return None, "Nenhuma tabela encontrada no arquivo. Verifique se o arquivo contém dados."
+        if len(tables) < 2:
+            return None, f"Encontradas apenas {len(tables)} tabela(s). O arquivo deve ter pelo menos 2 tabelas."
+        if len(tables) % 2 != 0:
+            return None, f"Número ímpar de tabelas encontrado ({len(tables)})."
 
-    boletins_filtrados = []
-    cabecalho = []
+        boletins_filtrados = []
+        cabecalho = []
 
-    for i in range(0, len(tables), 2):
-        tabela_dados = tables[i]
-        tabela_boletim = tables[i + 1]
+        for i in range(0, len(tables), 2):
+            tabela_dados = tables[i]
+            tabela_boletim = tables[i + 1]
 
-        nome_aluno = "Desconhecido"
-        matricula_aluno = "Desconhecida"
+            nome_aluno = "Desconhecido"
+            matricula_aluno = "Desconhecida"
 
-        # Extração dos dados pessoais do aluno
-        for row in tabela_dados.rows:
-            cell_text = row.cells[0].text.strip()
-            if ':' in cell_text:
-                key, value = cell_text.split(':', 1)
-                key = key.strip()
-                value = value.strip()
-                if key.lower() == 'nome':
-                    nome_aluno = value
-                if key.lower() == 'matricula':
-                    matricula_aluno = value
-            elif len(row.cells) >= 2:
-                key = row.cells[0].text.strip().replace(':', '')
-                value = row.cells[1].text.strip()
-                if 'nome' in key.lower():
-                    nome_aluno = value
-                if 'matricula' in key.lower():
-                    matricula_aluno = value
+            for row in tabela_dados.rows:
+                cell_text = row.cells[0].text.strip()
+                if ':' in cell_text:
+                    key, value = cell_text.split(':', 1)
+                    if key.strip().lower() == 'nome':
+                        nome_aluno = value.strip()
+                    if key.strip().lower() == 'matricula':
+                        matricula_aluno = value.strip()
+                elif len(row.cells) >= 2:
+                    key = row.cells[0].text.strip().replace(':', '')
+                    value = row.cells[1].text.strip()
+                    if 'nome' in key.lower():
+                        nome_aluno = value
+                    if 'matricula' in key.lower():
+                        matricula_aluno = value
 
-        # Extração do boletim, linha a linha
-        idx_estado = None
-        for j, row in enumerate(tabela_boletim.rows):
-            linha = [cell.text.strip() for cell in row.cells]
+            idx_estado = None
+            for j, row in enumerate(tabela_boletim.rows):
+                linha = [cell.text.strip() for cell in row.cells]
 
-            if j == 0:
-                cabecalho = ['Nome', 'Matrícula'] + linha
-                try:
-                    idx_estado = linha.index('Estado')
-                except ValueError:
-                    idx_estado = None
-                continue
+                if j == 0:
+                    cabecalho = ['Nome', 'Matrícula'] + linha
+                    try:
+                        idx_estado = linha.index('Estado')
+                    except ValueError:
+                        idx_estado = None
+                    continue
 
-            if idx_estado is not None and linha and len(linha) > idx_estado:
-                estado = linha[idx_estado].upper()
-                if estado != 'CANCELADO':
-                    boletins_filtrados.append([nome_aluno, matricula_aluno] + linha)
+                if idx_estado is not None and linha and len(linha) > idx_estado:
+                    estado = linha[idx_estado].upper()
+                    if estado != 'CANCELADO':
+                        boletins_filtrados.append([nome_aluno, matricula_aluno] + linha)
 
-    if not boletins_filtrados:
-        return None, "Nenhum registro válido foi encontrado no arquivo."
+        if not boletins_filtrados:
+            return None, "Nenhum registro válido foi encontrado no arquivo."
 
-    df = pd.DataFrame(boletins_filtrados, columns=cabecalho)
+        df = pd.DataFrame(boletins_filtrados, columns=cabecalho)
+        
+        if 'Estado' in df.columns:
+            df = df[df['Estado'].notna() & (df['Estado'].str.strip() != '')]
+            df = df.reset_index(drop=True)
+        
+        if len(df) == 0:
+            return None, "Nenhum aluno válido encontrado após filtrar registros vazios."
+        
+        return df, None
     
-    # NOVO: Remover linhas onde a coluna Estado está vazia
-    if 'Estado' in df.columns:
-        df = df[df['Estado'].notna() & (df['Estado'].str.strip() != '')]
-        df = df.reset_index(drop=True)
-    
-    return df, None
-
+    except Exception as e:
+        return None, f"Erro ao processar o arquivo: {str(e)}"
 
 # =========================================================
-# 2. Geração do Excel em memória (mesma lógica do script antigo)
+# 2. Geração do Excel em memória
 # =========================================================
 
 def gerar_excel(df_final, nota_corte, disciplinas_zeradas):
     df_export = df_final.copy()
-
-    col_disc = 'Disciplinas abaixo da média'
-    df_export['Situação'] = df_export[col_disc].apply(
-        lambda x: 'Aprovado' if float(x) == 0 else ''
-    )
-    df_export['Observação'] = ''
-
     output = io.BytesIO()
     wb = Workbook()
     ws = wb.active
@@ -116,19 +129,19 @@ def gerar_excel(df_final, nota_corte, disciplinas_zeradas):
     green_fill = PatternFill(start_color="D4EDDA", end_color="D4EDDA", fill_type="solid")
     yellow_fill = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")
 
-    headers = ['Nome'] + list(df_export.columns)
+    headers = list(df_export.columns)
 
+    # Escreve o cabeçalho
     for c, name in enumerate(headers, 1):
         ws.cell(row=1, column=c, value=name)
 
+    # Escreve os dados e aplica as formatações
     for row_num, (index, row) in enumerate(df_export.iterrows(), 2):
-        ws.cell(row=row_num, column=1, value=index)
-        for col_num, value in enumerate(row, 2):
+        for col_num, (header, value) in enumerate(row.items(), 1):
             cell = ws.cell(row=row_num, column=col_num, value=value)
             try:
                 val = float(value)
-                header = headers[col_num - 1]
-                if header not in ['Disciplinas abaixo da média', 'Média global', 'Situação', 'Observação']:
+                if header not in ['Disciplinas abaixo da média', 'Média global', 'Situação', 'Comentários']:
                     if header in disciplinas_zeradas:
                         cell.fill = yellow_fill
                     elif val < nota_corte:
@@ -139,103 +152,192 @@ def gerar_excel(df_final, nota_corte, disciplinas_zeradas):
                 pass
             cell.border = border
 
+    # Auto-ajuste de largura das colunas com base no conteúdo
+    for col in ws.columns:
+        max_len = 0
+        col_letter = col[0].column_letter
+        for cell in col:
+            if cell.value is not None:
+                max_len = max(max_len, len(str(cell.value)))
+        # Adiciona uma margem de segurança de 3 caracteres
+        ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+
     wb.save(output)
     output.seek(0)
     return output
 
-# =========================================================
-# 3. Geração do PDF em memória (mesma lógica do script antigo)
-# =========================================================
 
-def gerar_html_tabela(df, titulo, nota_corte, disciplinas_zeradas):
-    html = f"""
-    <html>
-    <head>
-        <style>
-            @page {{ size: A4 landscape; margin: 2mm; }}
-            body {{ font-family: Arial, sans-serif; font-size: 6px; }}
-            table {{ width: 100%; border-collapse: collapse; }}
-            th, td {{ border: 1px solid #000; padding: 1px; text-align: center; }}
-            th {{ background-color: #f2f2f2; }}
-            h2 {{ text-align: center; }}
-            .abaixo-da-media {{ background-color: #f8d7da; color: red; }}
-            .acima-da-media {{ background-color: #d4edda; color: green; }}
-            .disciplina-zerada {{ background-color: #fff3cd; color: #856404; }}
-            .disciplina-neutra {{ background-color: #ffffff; color: black; }}
-        </style>
-    </head>
-    <body>
-        <h2>{titulo}</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>Nome</th>
-                    {"".join(f"<th>{col}</th>" for col in df.columns)}
-                </tr>
-            </thead>
-            <tbody>
+def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, height=500):
+    # Remove qualquer coluna fantasma/interna do pandas antes de passar pro AgGrid
+    cols_validas = [c for c in df.columns if not str(c).startswith('_') and 'auto_unique_id' not in str(c)]
+    df_clean = df[cols_validas].copy()
+
+    gb = GridOptionsBuilder.from_dataframe(df_clean)
+    
+    gb.configure_default_column(
+        editable=False, 
+        resizable=True,
+        wrapHeaderText=True,
+        autoHeaderHeight=True,
+        cellStyle={'textAlign': 'center'},
+        suppressMenu=True,
+        flex=1
+    )
+
+    cell_style_js = JsCode(f"""
+    function(params) {{
+        let col = params.colDef.field;
+        let val = params.value;
+
+        // Estilização específica para a coluna 'Situação'
+        if (col === 'Situação') {{
+            if (val === 'Aprovado') {{
+                return {{'backgroundColor': '#1e7e34', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Verde Escuro
+            }} else if (val === 'Aprovado por média global') {{
+                return {{'backgroundColor': '#28a745', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Verde mais Claro
+            }} else if (val === 'Reprovado') {{
+                return {{'backgroundColor': '#ff0000', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Vermelho
+            }} else if (val === 'Recuperação Bimestral') {{
+                return {{'backgroundColor': '#fd7e14', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Laranja
+            }} else if (val === 'Recuperação Final') {{
+                return {{'backgroundColor': '#d9534f', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Laranja Escuro / Avermelhado
+            }}
+            return null;
+        }}
+
+        // Estilização para disciplinas zeradas e notas
+        let zeradas = {disciplinas_zeradas};
+        let numVal = parseFloat(val);
+        
+        if (zeradas.includes(col)) {{
+            return {{'backgroundColor': '#fff3cd', 'color': '#856404'}};
+        }}
+        if (!isNaN(numVal)) {{
+            if (numVal < {nota_corte}) {{
+                return {{'backgroundColor': '#f8d7da', 'color': 'red'}};
+            }} else {{
+                return {{'backgroundColor': '#d4edda', 'color': 'green'}};
+            }}
+        }}
+        return null;
+    }}
+    """)
+
+    colunas_fixas = ['Nome', 'Disciplinas abaixo da média', 'Média global', 'Situação', 'Comentários']
+    
+    for col in df_clean.columns:
+        if col == 'Nome':
+            gb.configure_column(col, minWidth=200, flex=2, suppressSizeToFit=True)
+        elif col == 'Situação':
+            gb.configure_column(
+                col, 
+                editable=True, 
+                cellEditor='agSelectCellEditor', 
+                cellEditorParams={'values': opcoes_situacao},
+                cellStyle=cell_style_js,
+                minWidth=160,
+                flex=1
+            )
+        elif col == 'Comentários':
+            gb.configure_column(col, editable=True, minWidth=140, flex=1)
+        elif col not in colunas_fixas:
+            gb.configure_column(col, cellStyle=cell_style_js, minWidth=50, flex=1)
+        elif col in ['Disciplinas abaixo da média', 'Média global']:
+            gb.configure_column(col, minWidth=80, flex=1)
+
+    grid_options = gb.build()
+
+    return AgGrid(
+        df_clean,
+        gridOptions=grid_options,
+        allow_unsafe_jscode=True,
+        fit_columns_on_grid_load=True,
+        height=height,
+        key=key,
+        reload_data=False,
+        update_mode=GridUpdateMode.VALUE_CHANGED # Força o AgGrid a responder apenas a mudanças de valores
+    )
+
+
+def criar_botao_fullscreen_js():
+    js_code = """
+    <style>
+        .btn-fullscreen {
+            background-color: #0E1117;
+            color: white;
+            border: 1px solid rgba(250, 250, 250, 0.2);
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-size: 14px;
+            font-family: Source Sans Pro, sans-serif;
+            cursor: pointer;
+            width: 100%;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        .btn-fullscreen:hover {
+            border-color: #FF4B4B;
+            color: #FF4B4B;
+        }
+    </style>
+    
+    <button class="btn-fullscreen" onclick="toggleFullscreen()">🖥️ Fullscreen</button>
+
+    <script>
+    function toggleFullscreen() {
+        var doc = window.parent.document;
+        
+        // Se já estiver em Fullscreen, ele sai
+        var fsElement = doc.fullscreenElement || doc.webkitFullscreenElement || doc.msFullscreenElement;
+        if (fsElement) {
+            if (doc.exitFullscreen) doc.exitFullscreen();
+            else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+            else if (doc.msExitFullscreen) doc.msExitFullscreen();
+            return;
+        }
+
+        // Busca o container do AgGrid
+        var iframes = doc.querySelectorAll('iframe');
+        var targetEl = null;
+
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iframeDoc = iframes[i].contentDocument || iframes[i].contentWindow.document;
+                var grid = iframeDoc.querySelector('.ag-root-wrapper') || iframeDoc.querySelector('.ag-theme-alpine');
+                if (grid) {
+                    targetEl = grid;
+                    break;
+                }
+            } catch(e) {}
+        }
+
+        if (!targetEl) {
+            var wrappers = doc.querySelectorAll('div[data-testid="stCustomComponentV1"]');
+            if (wrappers.length > 0) targetEl = wrappers[wrappers.length - 1];
+        }
+
+        if (targetEl) {
+            var requestFS = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || targetEl.msRequestFullscreen;
+            if (requestFS) {
+                requestFS.call(targetEl).then(function() {
+                    setTimeout(function() {
+                        window.dispatchEvent(new Event('resize'));
+                    }, 200);
+                }).catch(function(err) {
+                    console.error("Erro ao entrar em fullscreen: ", err);
+                });
+            }
+        }
+    }
+    </script>
     """
-    for index, row in df.iterrows():
-        html += f"<tr><td>{index}</td>"
-        for col_name, value in row.items():
-            classe = "disciplina-neutra"
-            if col_name in disciplinas_zeradas:
-                classe = "disciplina-zerada"
-            elif col_name != 'Disciplinas abaixo da média' and isinstance(value, (int, float)):
-                classe = "abaixo-da-media" if value < nota_corte else "acima-da-media"
-            html += f'<td class="{classe}">{value}</td>'
-        html += "</tr>"
-    html += "</tbody></table></body></html>"
-    return html
-
-
-def gerar_pdf(df, titulo, nota_corte, disciplinas_zeradas):
-    html = gerar_html_tabela(df, titulo, nota_corte, disciplinas_zeradas)
-    pdf_file = BytesIO()
-    pisa.CreatePDF(io.StringIO(html), dest=pdf_file)
-    pdf_file.seek(0)
-    return pdf_file
-
-
-def formatar_notas(val):
-    try:
-        return f"{float(val):.2f}"
-    except (TypeError, ValueError):
-        return val
-
-
-def abreviar_disciplinas(df_final, num_letras):
-    new_columns = []
-    for col in df_final.columns:
-        abreviado = ' '.join(word[:num_letras] for word in col.split())
-        new_columns.append(abreviado)
-    df_final.columns = new_columns
-    return df_final
-
-
-def highlight_cells(val, col_name, col_list, nota_corte, disciplinas_zeradas):
-    try:
-        val = float(val)
-        if col_name == col_list[-2]:
-            return 'background-color: white; color: black'
-        elif col_name in disciplinas_zeradas:
-            return 'background-color: #fff3cd; color: #856404'
-        elif val < nota_corte:
-            return 'background-color: #f8d7da; color: red'
-        else:
-            return 'background-color: #d4edda; color: green'
-    except (TypeError, ValueError):
-        return ''
-
-
+    components.html(js_code, height=45)
 
 # =========================================================
-# 4. Interface do Streamlit
+# 3. Interface do Streamlit
 # =========================================================
 
 st.sidebar.header("⚙️ Configurações")
 nota_corte = st.sidebar.number_input("Nota de corte", min_value=0, max_value=100, value=60)
-num_letras = st.sidebar.number_input("Letras para abreviação de disciplina", min_value=1, max_value=10, value=3)
 
 arquivo_enviado = st.file_uploader(
     "Envie o boletim (apenas um arquivo .docx por vez)",
@@ -247,87 +349,88 @@ if arquivo_enviado is None:
     st.warning("Aguardando o envio de um arquivo .docx.")
     st.stop()
 
-# O arquivo enviado já chega como objeto em memória (BytesIO).
-# Não é gravado em nenhuma pasta do servidor.
 df, erro = extrair_dados_docx(arquivo_enviado)
 
 if erro:
     st.error(erro)
     st.stop()
 
-if "Nota Final" not in df.columns:
-    st.error("Coluna 'Nota Final' não encontrada no arquivo enviado.")
+if "Nota Final" not in df.columns or "Disciplina" not in df.columns:
+    st.error("Colunas obrigatórias não encontradas no arquivo.")
     st.stop()
 
 df["Nota Final"] = pd.to_numeric(df["Nota Final"], errors="coerce").fillna(0)
 
-if "Disciplina" not in df.columns:
-    st.error("Coluna 'Disciplina' não encontrada no arquivo enviado.")
-    st.stop()
-
-# Nome da turma usado nos títulos do PDF e nos nomes dos arquivos baixados
 nome_base = arquivo_enviado.name.rsplit('.', 1)[0]
 titulo_turma = st.text_input("Nome da turma (usado nos arquivos gerados)", value=nome_base)
 
-# Tabela pivot: uma linha por aluno, uma coluna por disciplina
+# Pivotagem dos dados
 pivot = df.pivot_table(index="Nome", columns="Disciplina", values="Nota Final", aggfunc="first").fillna(0)
 disciplinas_zeradas = pivot.loc[:, (pivot == 0).all()].columns.tolist()
 disciplinas_para_analisar = pivot.drop(columns=disciplinas_zeradas)
 
 pivot['Disciplinas abaixo da média'] = (disciplinas_para_analisar < nota_corte).sum(axis=1)
 pivot['Média global'] = pivot.drop(columns=['Disciplinas abaixo da média']).mean(axis=1).round(2)
-pivot_sorted = pivot.sort_values(by=["Disciplinas abaixo da média", "Média global"], ascending=[False, True])
+pivot_sorted = pivot.sort_values(by=["Disciplinas abaixo da média", "Média global"], ascending=[False, True]).reset_index()
 
-pivot_sorted_fmt = pivot_sorted.round(2).map(formatar_notas)
-colunas_originais = list(pivot_sorted.columns)
+# Inicialização do estado das edições
+if 'dados_editados' not in st.session_state:
+    df_para_editar = pivot_sorted.copy()
+    df_para_editar['Situação'] = ''
+    df_para_editar['Comentários'] = ''
+    
+    for idx in df_para_editar.index:
+        if df_para_editar.loc[idx, 'Disciplinas abaixo da média'] == 0:
+            df_para_editar.loc[idx, 'Situação'] = 'Aprovado'
+            
+    st.session_state.dados_editados = df_para_editar.copy()
 
-st.subheader(f"📋 {titulo_turma}")
-st.dataframe(
-    pivot_sorted_fmt.style.apply(
-        lambda col: col.apply(
-            lambda val: highlight_cells(val, col.name, colunas_originais, nota_corte, disciplinas_zeradas)
-        ),
-        axis=0,
-    ),
-    use_container_width=True,
-)
-
-# Versão com nomes de disciplina abreviados
-pivot_abreviado = abreviar_disciplinas(pivot_sorted.copy(), num_letras)
-disciplinas_zeradas_abreviadas = pivot_abreviado.loc[:, (pivot_abreviado == 0).all()].columns.tolist()
-pivot_abreviado_fmt = pivot_abreviado.map(formatar_notas)
-colunas_abreviadas = list(pivot_abreviado.columns)
-
-st.subheader(f"📋 Disciplinas abreviadas ({num_letras} letras)")
-st.dataframe(
-    pivot_abreviado_fmt.style.apply(
-        lambda col: col.apply(
-            lambda val: highlight_cells(val, col.name, colunas_abreviadas, nota_corte, disciplinas_zeradas_abreviadas)
-        ),
-        axis=0,
-    ),
-    use_container_width=True,
-)
+opcoes_situacao = ['', 'Aprovado', 'Aprovado por média global', 'Recuperação Bimestral', 'Recuperação Final', 'Reprovado']
 
 # =========================================================
-# 5. Downloads (Excel e PDF gerados só em memória)
+# TABELA PRINCIPAL (AGGRID)
 # =========================================================
 
-excel_completo = gerar_excel(pivot_sorted, nota_corte, disciplinas_zeradas)
-pdf_bytes = gerar_pdf(pivot_sorted, titulo_turma, nota_corte, disciplinas_zeradas)
+c1, c2 = st.columns([0.80, 0.20])
+with c1:
+    st.subheader(f"📋 {titulo_turma}")
+with c2:
+    criar_botao_fullscreen_js()
 
-col1, col2 = st.columns(2)
-with col1:
-    st.download_button(
-        label="📥 Baixar Excel",
-        data=excel_completo,
-        file_name=f"{nome_base}_completo.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-with col2:
-    st.download_button(
-        label="📄 Baixar PDF",
-        data=pdf_bytes,
-        file_name=f"{nome_base}.pdf",
-        mime="application/pdf",
-    )
+ag_principal = criar_aggrid(
+    st.session_state.dados_editados,
+    nota_corte,
+    disciplinas_zeradas,
+    opcoes_situacao,
+    key='aggrid_principal',
+    height=500
+)
+
+if ag_principal['data'] is not None:
+    df_retornado = pd.DataFrame(ag_principal['data'])
+    
+    # Atualiza estritamente os campos necessários
+    if 'Situação' in df_retornado.columns:
+        st.session_state.dados_editados['Situação'] = df_retornado['Situação'].values
+    if 'Comentários' in df_retornado.columns:
+        st.session_state.dados_editados['Comentários'] = df_retornado['Comentários'].values
+
+# =========================================================
+# 4. Downloads
+# =========================================================
+
+st.markdown("---")
+st.subheader("📥 Baixar Relatórios")
+
+# Garante a limpeza do DataFrame que vai para a geração de Excel
+cols_limpas = [c for c in st.session_state.dados_editados.columns if not str(c).startswith('_') and 'auto_unique_id' not in str(c)]
+df_final_download = st.session_state.dados_editados[cols_limpas]
+
+excel_completo = gerar_excel(df_final_download, nota_corte, disciplinas_zeradas)
+
+st.download_button(
+    label="📊 Baixar Excel",
+    data=excel_completo,
+    file_name=f"{nome_base}_completo.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+)
