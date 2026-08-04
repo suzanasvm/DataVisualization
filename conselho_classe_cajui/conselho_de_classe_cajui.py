@@ -1,4 +1,5 @@
 import io
+import re
 
 import pandas as pd
 import streamlit as st
@@ -6,7 +7,7 @@ import streamlit.components.v1 as components
 from docx import Document
 from openpyxl import Workbook
 from openpyxl.styles import PatternFill, Border, Side
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, GridUpdateMode
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 st.set_page_config(
     layout="wide",
@@ -14,19 +15,19 @@ st.set_page_config(
 )
 st.title("Conselho de Classe IFNMG")
 
+# =========================================================
+# Interface Lateral (Configurações)
+# =========================================================
+st.sidebar.header("⚙️ Configurações")
+nota_corte = st.sidebar.number_input("Nota de corte", min_value=0, max_value=100, value=60)
+
 st.info("Envie um arquivo .docx com o boletim condensado.")
 
 # =========================================================
-# CSS Customizado para Fullscreen sem rolagem horizontal
+# CSS Customizado Geral (Para Tela/Fullscreen)
 # =========================================================
 st.markdown("""
     <style>
-    /* Centraliza os títulos das colunas */
-    .ag-header-cell-label {
-        text-align: center;
-        justify-content: center;
-    }
-    
     /* Configuração para o modo Fullscreen expandir 100% da tela */
     .ag-root-wrapper:fullscreen,
     div[data-testid="stCustomComponentV1"]:fullscreen {
@@ -162,18 +163,67 @@ def gerar_excel(df_final, nota_corte, disciplinas_zeradas):
         for cell in col:
             if cell.value is not None:
                 max_len = max(max_len, len(str(cell.value)))
-        # Adiciona uma margem de segurança de 3 caracteres
         ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
 
     wb.save(output)
     output.seek(0)
     return output
 
+def formatar_nome_disciplina(nome: str) -> str:
+    # Retorna o próprio nome se for menor ou igual a 20 caracteres
+    if len(nome) <= 20:
+        return nome
+        
+    palavras = nome.split()
+    if len(palavras) <= 1:
+        return nome  # Caso seja uma única palavra muito longa
+        
+    # Conjunto de conectivos/preposições que devem ser ignorados nas iniciais
+    conectivos = {"de", "do", "da", "dos", "das", "e", "com", "em", "para"}
+    
+    primeira_palavra = palavras[0]
+    
+    # Filtra as palavras seguintes mantendo apenas as que NÃO são conectivos
+    iniciais = [
+        f"{p[0].upper()}." 
+        for p in palavras[1:] 
+        if p.lower() not in conectivos
+    ]
+    
+    # Caso só houvesse conectivos após a primeira palavra
+    if not iniciais:
+        return primeira_palavra
+    
+    return f"{primeira_palavra} {' '.join(iniciais)}"
 
 def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, height=500):
-    # Remove qualquer coluna fantasma/interna do pandas antes de passar pro AgGrid
+    MIN_CHARS_HEADER = 3
+
     cols_validas = [c for c in df.columns if not str(c).startswith('_') and 'auto_unique_id' not in str(c)]
     df_clean = df[cols_validas].copy()
+
+    colunas_fixas = ['Nome', 'Disciplinas abaixo da média', 'Média global', 'Situação', 'Comentários']
+
+    # --- NOVO: Aplica a formatação em disciplinas com mais de 20 caracteres ---
+    novos_nomes_colunas = {}
+    disciplinas_zeradas_formatadas = []
+
+    for col in df_clean.columns:
+        if col not in colunas_fixas:
+            novo_nome = formatar_nome_disciplina(str(col))
+            novos_nomes_colunas[col] = novo_nome
+            
+            # Atualiza o nome na lista de zeradas se ela tiver sofrido alteração
+            if col in disciplinas_zeradas:
+                disciplinas_zeradas_formatadas.append(novo_nome)
+        else:
+            if col in disciplinas_zeradas:
+                disciplinas_zeradas_formatadas.append(col)
+
+    # Renomeia as colunas no DataFrame limpo
+    df_clean.rename(columns=novos_nomes_colunas, inplace=True)
+    disciplinas_zeradas = disciplinas_zeradas_formatadas
+    # --------------------------------------------------------------------------
 
     gb = GridOptionsBuilder.from_dataframe(df_clean)
     
@@ -192,45 +242,53 @@ def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, heig
         let col = params.colDef.field;
         let val = params.value;
 
-        // Estilização específica para a coluna 'Situação'
         if (col === 'Situação') {{
             if (val === 'Aprovado') {{
-                return {{'backgroundColor': '#1e7e34', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Verde Escuro
+                return {{'backgroundColor': '#1e7e34', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }} else if (val === 'Aprovado por média global') {{
-                return {{'backgroundColor': '#28a745', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Verde mais Claro
+                return {{'backgroundColor': '#28a745', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }} else if (val === 'Reprovado') {{
-                return {{'backgroundColor': '#ff0000', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Vermelho
+                return {{'backgroundColor': '#ff0000', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }} else if (val === 'Recuperação Bimestral') {{
-                return {{'backgroundColor': '#fd7e14', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Laranja
+                return {{'backgroundColor': '#fd7e14', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }} else if (val === 'Recuperação Final') {{
-                return {{'backgroundColor': '#d9534f', 'color': '#ffffff', 'fontWeight': 'bold'}}; // Laranja Escuro / Avermelhado
+                return {{'backgroundColor': '#d9534f', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }}
-            return null;
+            return {{'textAlign': 'center'}};
         }}
 
-        // Estilização para disciplinas zeradas e notas
         let zeradas = {disciplinas_zeradas};
         let numVal = parseFloat(val);
         
         if (zeradas.includes(col)) {{
-            return {{'backgroundColor': '#fff3cd', 'color': '#856404'}};
+            return {{'backgroundColor': '#fff3cd', 'color': '#856404', 'textAlign': 'center'}};
         }}
         if (!isNaN(numVal)) {{
             if (numVal < {nota_corte}) {{
-                return {{'backgroundColor': '#f8d7da', 'color': 'red'}};
+                return {{'backgroundColor': '#f8d7da', 'color': 'red', 'textAlign': 'center'}};
             }} else {{
-                return {{'backgroundColor': '#d4edda', 'color': 'green'}};
+                return {{'backgroundColor': '#d4edda', 'color': 'green', 'textAlign': 'center'}};
             }}
         }}
-        return null;
+        return {{'textAlign': 'center'}};
     }}
     """)
 
-    colunas_fixas = ['Nome', 'Disciplinas abaixo da média', 'Média global', 'Situação', 'Comentários']
+    on_grid_size_changed = JsCode("""
+    function(params) {
+        params.api.sizeColumnsToFit();
+    }
+    """)
     
     for col in df_clean.columns:
         if col == 'Nome':
-            gb.configure_column(col, minWidth=200, flex=2, suppressSizeToFit=True)
+            gb.configure_column(
+                col, 
+                minWidth=110, 
+                flex=2, 
+                cellStyle={'textAlign': 'center'},
+                headerClass='header-sem-quebra'
+            )
         elif col == 'Situação':
             gb.configure_column(
                 col, 
@@ -238,29 +296,72 @@ def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, heig
                 cellEditor='agSelectCellEditor', 
                 cellEditorParams={'values': opcoes_situacao},
                 cellStyle=cell_style_js,
-                minWidth=160,
-                flex=1
+                minWidth=180,
+                flex=2,
+                headerClass='header-sem-quebra'
             )
         elif col == 'Comentários':
-            gb.configure_column(col, editable=True, minWidth=140, flex=1)
-        elif col not in colunas_fixas:
-            gb.configure_column(col, cellStyle=cell_style_js, minWidth=50, flex=1)
+            gb.configure_column(
+                col, 
+                editable=True, 
+                minWidth=110, 
+                flex=2, 
+                cellStyle={'textAlign': 'center'},
+                headerClass='header-sem-quebra'
+            )
         elif col in ['Disciplinas abaixo da média', 'Média global']:
-            gb.configure_column(col, minWidth=80, flex=1)
+            gb.configure_column(
+                col, 
+                minWidth=80, 
+                flex=1, 
+                cellStyle={'textAlign': 'center'}
+            )
+        elif col not in colunas_fixas:
+            gb.configure_column(
+                col, 
+                cellStyle=cell_style_js, 
+                minWidth=28, 
+                flex=1,
+                headerClass='header-disciplina'
+            )
 
     grid_options = gb.build()
+    
+    grid_options['onGridReady'] = on_grid_size_changed
+    grid_options['onGridSizeChanged'] = on_grid_size_changed
+
+    custom_css = {
+        ".ag-header-cell-label": {
+            "text-align": "center",
+            "justify-content": "center",
+            "padding": "0px 2px !important"
+        },
+        ".header-sem-quebra .ag-header-cell-text": {
+            "white-space": "nowrap !important",
+            "word-break": "normal !important",
+            "width": "max-content !important",
+            "max-width": "100% !important"
+        },
+        ".header-disciplina .ag-header-cell-text": {
+            "white-space": "normal !important",
+            "overflow-wrap": "break-word !important",
+            "word-break": "break-word !important",
+            "max-width": f"{MIN_CHARS_HEADER}ch !important",
+            "width": "100% !important",
+            "text-align": "center"
+        }
+    }
 
     return AgGrid(
         df_clean,
         gridOptions=grid_options,
+        custom_css=custom_css,
         allow_unsafe_jscode=True,
         fit_columns_on_grid_load=True,
         height=height,
         key=key,
-        reload_data=False,
-        update_mode=GridUpdateMode.VALUE_CHANGED # Força o AgGrid a responder apenas a mudanças de valores
+        update_on=["cellValueChanged"]
     )
-
 
 def criar_botao_fullscreen_js():
     js_code = """
@@ -278,8 +379,8 @@ def criar_botao_fullscreen_js():
             transition: background-color 0.3s, border-color 0.3s;
         }
         .btn-fullscreen:hover {
-            border-color: #FF4B4B;
-            color: #FF4B4B;
+            border-color: #28a745;
+            color: #90ee90;
         }
     </style>
     
@@ -289,7 +390,6 @@ def criar_botao_fullscreen_js():
     function toggleFullscreen() {
         var doc = window.parent.document;
         
-        // Se já estiver em Fullscreen, ele sai
         var fsElement = doc.fullscreenElement || doc.webkitFullscreenElement || doc.msFullscreenElement;
         if (fsElement) {
             if (doc.exitFullscreen) doc.exitFullscreen();
@@ -298,7 +398,6 @@ def criar_botao_fullscreen_js():
             return;
         }
 
-        // Busca o container do AgGrid
         var iframes = doc.querySelectorAll('iframe');
         var targetEl = null;
 
@@ -338,9 +437,6 @@ def criar_botao_fullscreen_js():
 # =========================================================
 # 3. Interface do Streamlit
 # =========================================================
-
-st.sidebar.header("⚙️ Configurações")
-nota_corte = st.sidebar.number_input("Nota de corte", min_value=0, max_value=100, value=60)
 
 arquivo_enviado = st.file_uploader(
     "Envie o boletim (apenas um arquivo .docx por vez)",
@@ -412,7 +508,6 @@ ag_principal = criar_aggrid(
 if ag_principal['data'] is not None:
     df_retornado = pd.DataFrame(ag_principal['data'])
     
-    # Atualiza estritamente os campos necessários
     if 'Situação' in df_retornado.columns:
         st.session_state.dados_editados['Situação'] = df_retornado['Situação'].values
     if 'Comentários' in df_retornado.columns:
@@ -423,17 +518,18 @@ if ag_principal['data'] is not None:
 # =========================================================
 
 st.markdown("---")
-st.subheader("📥 Salvar Relatório - Conselho de Classe")
+st.subheader("📥 Salvar Relatório Final - Conselho de Classe")
 
-# Garante a limpeza do DataFrame que vai para a geração de Excel
 cols_limpas = [c for c in st.session_state.dados_editados.columns if not str(c).startswith('_') and 'auto_unique_id' not in str(c)]
 df_final_download = st.session_state.dados_editados[cols_limpas]
 
 excel_completo = gerar_excel(df_final_download, nota_corte, disciplinas_zeradas)
 
+nome_arquivo_excel = re.sub(r'[^\w\s-]', '', titulo_turma).strip().replace(' ', '_')
+
 st.download_button(
     label="📊 Baixar Excel",
     data=excel_completo,
-    file_name=f"{nome_base}_completo.xlsx",
+    file_name=f"{nome_arquivo_excel}.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
