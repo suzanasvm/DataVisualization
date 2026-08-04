@@ -204,7 +204,7 @@ def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, heig
 
     colunas_fixas = ['Nome', 'Disciplinas abaixo da média', 'Média global', 'Situação', 'Comentários']
 
-    # --- NOVO: Aplica a formatação em disciplinas com mais de 20 caracteres ---
+    # --- Aplica a formatação em disciplinas com mais de 20 caracteres ---
     novos_nomes_colunas = {}
     disciplinas_zeradas_formatadas = []
 
@@ -444,9 +444,25 @@ arquivo_enviado = st.file_uploader(
     accept_multiple_files=False,
 )
 
+# --- Controle de Estado e Reset do Arquivo ---
+if "ultimo_arquivo" not in st.session_state:
+    st.session_state.ultimo_arquivo = None
+
+# Se o usuário clicou no "X" (removeu o arquivo)
 if arquivo_enviado is None:
+    if "dados_editados" in st.session_state:
+        del st.session_state.dados_editados
+    st.session_state.ultimo_arquivo = None
     st.warning("Aguardando o envio de um arquivo .docx.")
     st.stop()
+
+# Se um novo arquivo com nome diferente foi enviado
+if st.session_state.ultimo_arquivo != arquivo_enviado.name:
+    if "dados_editados" in st.session_state:
+        del st.session_state.dados_editados
+    st.session_state.ultimo_arquivo = arquivo_enviado.name
+
+# ---------------------------------------------
 
 df, erro = extrair_dados_docx(arquivo_enviado)
 
