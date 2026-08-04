@@ -4,3 +4,4 @@ streamlit
 pandas>=2.1.0
 openpyxl
 xhtml2pdf
+streamlit-aggrid
