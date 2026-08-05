@@ -251,7 +251,11 @@ def criar_aggrid(df, nota_corte, disciplinas_zeradas, opcoes_situacao, key, heig
                 return {{'backgroundColor': '#ff0000', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }} else if (val === 'Recuperação Bimestral') {{
                 return {{'backgroundColor': '#fd7e14', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
-            }} else if (val === 'Recuperação Final') {{
+            }}
+            else if (val === 'Recuperação Semestral') {{
+                return {{'backgroundColor': '#d9534f', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
+            }}
+            else if (val === 'Recuperação Final') {{
                 return {{'backgroundColor': '#d9534f', 'color': '#ffffff', 'fontWeight': 'bold', 'textAlign': 'center'}};
             }}
             return {{'textAlign': 'center'}};
@@ -500,7 +504,7 @@ if 'dados_editados' not in st.session_state:
             
     st.session_state.dados_editados = df_para_editar.copy()
 
-opcoes_situacao = ['', 'Aprovado', 'Aprovado por média global', 'Recuperação Bimestral', 'Recuperação Final', 'Reprovado']
+opcoes_situacao = ['', 'Aprovado', 'Aprovado por média global', 'Recuperação Bimestral', 'Recuperação Semestral', 'Recuperação Final', 'Reprovado']
 
 # =========================================================
 # TABELA PRINCIPAL (AGGRID)
